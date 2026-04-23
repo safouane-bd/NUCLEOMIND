@@ -1,0 +1,654 @@
+import { useState, useEffect, useCallback } from "react";
+ 
+const COLORS = {
+  RUNNING: { bg: "#16a34a", light: "#dcfce7", text: "#14532d" },
+  DOWN: { bg: "#dc2626", light: "#fee2e2", text: "#7f1d1d" },
+  MAINTENANCE: { bg: "#2563eb", light: "#dbeafe", text: "#1e3a8a" },
+  STANDBY: { bg: "#6b7280", light: "#f3f4f6", text: "#1f2937" },
+};
+ 
+const SAMPLE_MACHINES = [
+  { id: "MCH-001", name: "Compresseur Atlas", sector: "Zone A", status: "RUNNING", hours: 4821, energy: 87.4, purchase_date: "2021-03-15", temperature: 72, vibration: 0.8 },
+  { id: "MCH-002", name: "Turbine Siemens T7", sector: "Zone B", status: "DOWN", hours: 9102, energy: 0, purchase_date: "2019-07-22", temperature: null, vibration: null },
+  { id: "MCH-003", name: "Pompe Grundfos CR", sector: "Zone A", status: "MAINTENANCE", hours: 3214, energy: 32.1, purchase_date: "2022-01-10", temperature: 55, vibration: 1.4 },
+  { id: "MCH-004", name: "Convoyeur Rexnord", sector: "Zone C", status: "RUNNING", hours: 6780, energy: 61.2, purchase_date: "2020-11-05", temperature: 48, vibration: 0.5 },
+  { id: "MCH-005", name: "Broyeur ABB M3", sector: "Zone B", status: "STANDBY", hours: 2109, energy: 5.3, purchase_date: "2023-02-28", temperature: 38, vibration: 0.2 },
+  { id: "MCH-006", name: "Séchoir Bühler D6", sector: "Zone C", status: "RUNNING", hours: 5543, energy: 115.8, purchase_date: "2020-05-18", temperature: 89, vibration: 1.1 },
+];
+ 
+const SAMPLE_TASKS = [
+  { id: "T-001", employee: "Ahmed Benali", title: "Inspection compresseur MCH-001", status: "DONE", progress: 100, date: "2026-04-22" },
+  { id: "T-002", employee: "Fatima Zahra", title: "Remplacement filtre pompe MCH-003", status: "TODO", progress: 0, date: "2026-04-24" },
+  { id: "T-003", employee: "Karim Mansouri", title: "Lubrification turbine MCH-002", status: "DELAYED", progress: 45, date: "2026-04-23" },
+  { id: "T-004", employee: "Sara Oussama", title: "Calibration capteurs Zone B", status: "TODO", progress: 0, date: "2026-04-25" },
+  { id: "T-005", employee: "Ahmed Benali", title: "Nettoyage convoyeur MCH-004", status: "DONE", progress: 100, date: "2026-04-21" },
+  { id: "T-006", employee: "Fatima Zahra", title: "Contrôle vibration MCH-006", status: "TODO", progress: 20, date: "2026-04-24" },
+];
+ 
+const SAMPLE_PARTS = [
+  { id: "P-001", name: "Filtre à huile Atlas", quantity: 3, min_qty: 5, max_qty: 20, supplier: "Atlas Copco DZ" },
+  { id: "P-002", name: "Courroie trapézoïdale B62", quantity: 12, min_qty: 8, max_qty: 30, supplier: "Rexnord Maghreb" },
+  { id: "P-003", name: "Joint d'étanchéité 50mm", quantity: 2, min_qty: 10, max_qty: 40, supplier: "SKF Algérie" },
+  { id: "P-004", name: "Roulement à billes 6205", quantity: 8, min_qty: 6, max_qty: 25, supplier: "SKF Algérie" },
+  { id: "P-005", name: "Capteur température PT100", quantity: 1, min_qty: 3, max_qty: 12, supplier: "Siemens DZ" },
+  { id: "P-006", name: "Fusible industriel 63A", quantity: 24, min_qty: 10, max_qty: 50, supplier: "Schneider DZ" },
+];
+ 
+const SAMPLE_PURCHASES = [
+  { id: "PR-001", supplier: "Atlas Copco DZ", part: "Filtre à huile Atlas", qty: 17, status: "PENDING", date: "2026-04-24" },
+  { id: "PR-002", supplier: "SKF Algérie", part: "Joint d'étanchéité 50mm", qty: 38, status: "APPROVED", date: "2026-04-23" },
+  { id: "PR-003", supplier: "Siemens DZ", part: "Capteur température PT100", qty: 11, status: "PENDING", date: "2026-04-24" },
+  { id: "PR-004", supplier: "SKF Algérie", part: "Roulement à billes 6205", qty: 17, status: "ORDERED", date: "2026-04-22" },
+];
+ 
+const PREDICTIONS = [
+  { machine: "MCH-002", name: "Turbine Siemens T7", sector: "Zone B", cause: "Surtension détectée — pic énergie +42%", time: "Panne imminente", severity: "CRITICAL" },
+  { machine: "MCH-006", name: "Séchoir Bühler D6", sector: "Zone C", cause: "Température anormale 89°C (seuil: 85°C)", time: "Risque dans ~12h", severity: "HIGH" },
+  { machine: "MCH-003", name: "Pompe Grundfos CR", sector: "Zone A", cause: "Vibration élevée 1.4g (seuil: 1.2g)", time: "Maintenance préventive recommandée", severity: "MEDIUM" },
+];
+ 
+const ENERGY_DATA = [
+  { hour: "00h", a: 72, b: 45, c: 88 },
+  { hour: "02h", a: 68, b: 40, c: 92 },
+  { hour: "04h", a: 75, b: 38, c: 85 },
+  { hour: "06h", a: 80, b: 55, c: 90 },
+  { hour: "08h", a: 95, b: 70, c: 110 },
+  { hour: "10h", a: 102, b: 0, c: 118 },
+  { hour: "12h", a: 98, b: 0, c: 115 },
+  { hour: "14h", a: 87, b: 0, c: 116 },
+  { hour: "16h", a: 90, b: 0, c: 112 },
+  { hour: "18h", a: 85, b: 0, c: 108 },
+  { hour: "20h", a: 78, b: 0, c: 95 },
+  { hour: "22h", a: 70, b: 0, c: 90 },
+];
+ 
+function Badge({ status }) {
+  const c = COLORS[status] || COLORS.STANDBY;
+  return (
+    <span style={{
+      background: c.light, color: c.text, border: `1px solid ${c.bg}33`,
+      padding: "2px 10px", borderRadius: 20, fontSize: 12, fontWeight: 600, letterSpacing: 0.3
+    }}>
+      <span style={{ display: "inline-block", width: 7, height: 7, borderRadius: "50%", background: c.bg, marginRight: 5, verticalAlign: "middle" }} />
+      {status}
+    </span>
+  );
+}
+ 
+function Sidebar({ active, setActive }) {
+  const nav = [
+    { id: "dashboard", icon: "⬛", label: "Dashboard" },
+    { id: "machines", icon: "⚙", label: "Machines" },
+    { id: "tasks", icon: "✓", label: "Tâches" },
+    { id: "inventory", icon: "📦", label: "Inventaire" },
+    { id: "purchases", icon: "🛒", label: "Achats" },
+    { id: "predictions", icon: "⚠", label: "Prédictions" },
+  ];
+  return (
+    <div style={{
+      width: 220, minHeight: "100vh", background: "#0f172a", display: "flex", flexDirection: "column",
+      borderRight: "1px solid #1e293b", flexShrink: 0
+    }}>
+      <div style={{ padding: "28px 20px 20px", borderBottom: "1px solid #1e293b" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{ width: 34, height: 34, background: "#3b82f6", borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16 }}>⚡</div>
+          <div>
+            <div style={{ color: "#f1f5f9", fontWeight: 700, fontSize: 15, letterSpacing: -0.3 }}>GMAO Pro</div>
+            <div style={{ color: "#64748b", fontSize: 11 }}>v2.4 · Industriel</div>
+          </div>
+        </div>
+      </div>
+      <nav style={{ flex: 1, padding: "12px 10px" }}>
+        {nav.map(n => (
+          <button key={n.id} onClick={() => setActive(n.id)} style={{
+            width: "100%", display: "flex", alignItems: "center", gap: 10, padding: "10px 12px",
+            borderRadius: 8, border: "none", cursor: "pointer", marginBottom: 2, textAlign: "left",
+            background: active === n.id ? "#1e3a5f" : "transparent",
+            color: active === n.id ? "#60a5fa" : "#94a3b8",
+            fontWeight: active === n.id ? 600 : 400, fontSize: 14, transition: "all .15s"
+          }}>
+            <span style={{ fontSize: 14, width: 18, textAlign: "center", filter: active === n.id ? "none" : "grayscale(1)" }}>{n.icon}</span>
+            {n.label}
+            {n.id === "predictions" && <span style={{ marginLeft: "auto", background: "#ef4444", color: "#fff", borderRadius: 10, fontSize: 10, padding: "1px 6px", fontWeight: 700 }}>3</span>}
+          </button>
+        ))}
+      </nav>
+      <div style={{ padding: "16px 20px", borderTop: "1px solid #1e293b" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{ width: 32, height: 32, borderRadius: "50%", background: "#1e40af", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, color: "#93c5fd", fontWeight: 700 }}>RA</div>
+          <div>
+            <div style={{ color: "#e2e8f0", fontSize: 13, fontWeight: 500 }}>Resp. Atelier</div>
+            <div style={{ color: "#64748b", fontSize: 11 }}>Administrateur</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+ 
+function TopBar({ page, alertCount }) {
+  const [time, setTime] = useState(new Date());
+  useEffect(() => { const t = setInterval(() => setTime(new Date()), 1000); return () => clearInterval(t); }, []);
+  const titles = { dashboard: "Tableau de Bord", machines: "Gestion des Machines", tasks: "Tâches & Planning", inventory: "Inventaire Pièces", purchases: "Demandes d'Achat", predictions: "Alertes & Prédictions" };
+  return (
+    <div style={{ height: 60, background: "#fff", borderBottom: "1px solid #e2e8f0", display: "flex", alignItems: "center", padding: "0 24px", gap: 16, flexShrink: 0 }}>
+      <div style={{ flex: 1 }}>
+        <h1 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: "#0f172a" }}>{titles[page]}</h1>
+      </div>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 8, padding: "6px 12px" }}>
+        <span style={{ fontSize: 12, color: "#64748b" }}>🔍</span>
+        <input placeholder="Rechercher..." style={{ border: "none", background: "transparent", fontSize: 13, color: "#334155", outline: "none", width: 160 }} />
+      </div>
+      <div style={{ position: "relative", cursor: "pointer" }}>
+        <span style={{ fontSize: 18 }}>🔔</span>
+        {alertCount > 0 && <span style={{ position: "absolute", top: -4, right: -4, background: "#ef4444", color: "#fff", borderRadius: 10, fontSize: 9, padding: "1px 5px", fontWeight: 700 }}>{alertCount}</span>}
+      </div>
+      <div style={{ background: "#f0f9ff", border: "1px solid #bae6fd", borderRadius: 8, padding: "4px 12px", fontSize: 12, color: "#0369a1", fontFamily: "monospace", fontWeight: 600 }}>
+        {time.toLocaleTimeString("fr-FR")} · 24/7
+      </div>
+    </div>
+  );
+}
+ 
+function StatCard({ label, value, sub, color, icon }) {
+  return (
+    <div style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 12, padding: "18px 20px", flex: 1, minWidth: 140 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+        <div>
+          <div style={{ color: "#64748b", fontSize: 12, fontWeight: 500, marginBottom: 6 }}>{label}</div>
+          <div style={{ fontSize: 28, fontWeight: 800, color: color || "#0f172a", lineHeight: 1 }}>{value}</div>
+          {sub && <div style={{ fontSize: 12, color: "#94a3b8", marginTop: 4 }}>{sub}</div>}
+        </div>
+        <div style={{ fontSize: 22, opacity: 0.7 }}>{icon}</div>
+      </div>
+    </div>
+  );
+}
+ 
+function MiniChart({ data, color }) {
+  const max = Math.max(...data);
+  return (
+    <div style={{ display: "flex", alignItems: "flex-end", gap: 3, height: 40 }}>
+      {data.map((v, i) => (
+        <div key={i} style={{ flex: 1, height: `${(v / max) * 100}%`, background: color, borderRadius: "2px 2px 0 0", opacity: i === data.length - 1 ? 1 : 0.4 + (i / data.length) * 0.5 }} />
+      ))}
+    </div>
+  );
+}
+ 
+function EnergyChart() {
+  const [hover, setHover] = useState(null);
+  const maxE = 130;
+  return (
+    <div style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 12, padding: "20px 24px" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+        <div>
+          <div style={{ fontWeight: 700, fontSize: 15, color: "#0f172a" }}>Consommation Énergétique</div>
+          <div style={{ fontSize: 12, color: "#94a3b8", marginTop: 2 }}>kWh · Dernières 24h</div>
+        </div>
+        <div style={{ display: "flex", gap: 16, fontSize: 12 }}>
+          {[["Zone A", "#3b82f6"], ["Zone B", "#ef4444"], ["Zone C", "#f59e0b"]].map(([z, c]) => (
+            <span key={z} style={{ display: "flex", alignItems: "center", gap: 5, color: "#64748b" }}>
+              <span style={{ width: 10, height: 3, background: c, borderRadius: 2, display: "inline-block" }} />{z}
+            </span>
+          ))}
+        </div>
+      </div>
+      <svg width="100%" height="180" viewBox="0 0 640 180" style={{ overflow: "visible" }}>
+        {[0, 40, 80, 120].map(v => (
+          <g key={v}>
+            <line x1="40" y1={160 - (v / maxE) * 140} x2="640" y2={160 - (v / maxE) * 140} stroke="#f1f5f9" strokeWidth="1" />
+            <text x="32" y={164 - (v / maxE) * 140} fontSize="10" fill="#94a3b8" textAnchor="end">{v}</text>
+          </g>
+        ))}
+        {[["a", "#3b82f6"], ["b", "#ef4444"], ["c", "#f59e0b"]].map(([k, c]) => {
+          const pts = ENERGY_DATA.map((d, i) => `${40 + i * 50},${160 - (d[k] / maxE) * 140}`).join(" ");
+          return <polyline key={k} points={pts} fill="none" stroke={c} strokeWidth="2" strokeLinejoin="round" />;
+        })}
+        {ENERGY_DATA.map((d, i) => (
+          <text key={i} x={40 + i * 50} y={175} fontSize="10" fill="#94a3b8" textAnchor="middle">{d.hour}</text>
+        ))}
+      </svg>
+    </div>
+  );
+}
+ 
+function Dashboard() {
+  const running = SAMPLE_MACHINES.filter(m => m.status === "RUNNING").length;
+  const down = SAMPLE_MACHINES.filter(m => m.status === "DOWN").length;
+  const lowStock = SAMPLE_PARTS.filter(p => p.quantity <= p.min_qty).length;
+  return (
+    <div style={{ padding: 24, display: "flex", flexDirection: "column", gap: 20 }}>
+      {PREDICTIONS.filter(p => p.severity === "CRITICAL").map(p => (
+        <div key={p.machine} style={{ background: "#fef2f2", border: "1px solid #fca5a5", borderRadius: 10, padding: "12px 18px", display: "flex", alignItems: "center", gap: 12 }}>
+          <span style={{ fontSize: 20 }}>🚨</span>
+          <div style={{ flex: 1 }}>
+            <span style={{ fontWeight: 700, color: "#991b1b", fontSize: 14 }}>{p.name} ({p.machine})</span>
+            <span style={{ color: "#dc2626", fontSize: 13, marginLeft: 10 }}>{p.cause}</span>
+          </div>
+          <span style={{ background: "#dc2626", color: "#fff", borderRadius: 6, fontSize: 11, padding: "3px 10px", fontWeight: 700 }}>{p.time}</span>
+        </div>
+      ))}
+      <div style={{ display: "flex", gap: 14 }}>
+        <StatCard label="Machines totales" value={SAMPLE_MACHINES.length} sub="Parc industriel" icon="⚙" />
+        <StatCard label="En fonctionnement" value={running} sub="Opérationnelles" color="#16a34a" icon="✅" />
+        <StatCard label="En panne" value={down} sub="Arrêt non planifié" color="#dc2626" icon="🔴" />
+        <StatCard label="Alertes stock" value={lowStock} sub="Réapprovisionnement" color="#d97706" icon="⚠" />
+        <StatCard label="Demandes d'achat" value={SAMPLE_PURCHASES.filter(p => p.status === "PENDING").length} sub="En attente validation" color="#2563eb" icon="🛒" />
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+        <EnergyChart />
+        <div style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 12, padding: "20px 24px" }}>
+          <div style={{ fontWeight: 700, fontSize: 15, color: "#0f172a", marginBottom: 16 }}>État du Parc</div>
+          {[["RUNNING", running, "#16a34a"], ["DOWN", down, "#dc2626"], ["MAINTENANCE", SAMPLE_MACHINES.filter(m => m.status === "MAINTENANCE").length, "#2563eb"], ["STANDBY", SAMPLE_MACHINES.filter(m => m.status === "STANDBY").length, "#6b7280"]].map(([s, c, col]) => (
+            <div key={s} style={{ marginBottom: 14 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 5, fontSize: 13 }}>
+                <span style={{ color: "#475569" }}>{s}</span>
+                <span style={{ fontWeight: 700, color: col }}>{c} machines</span>
+              </div>
+              <div style={{ height: 8, background: "#f1f5f9", borderRadius: 4 }}>
+                <div style={{ height: "100%", width: `${(c / SAMPLE_MACHINES.length) * 100}%`, background: col, borderRadius: 4 }} />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+        <div style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 12, padding: "20px 24px" }}>
+          <div style={{ fontWeight: 700, fontSize: 15, color: "#0f172a", marginBottom: 14 }}>Tâches du Jour</div>
+          {SAMPLE_TASKS.filter(t => t.date === "2026-04-24").map(t => (
+            <div key={t.id} style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12, padding: "10px", background: "#f8fafc", borderRadius: 8 }}>
+              <div style={{ width: 8, height: 8, borderRadius: "50%", background: t.status === "DONE" ? "#16a34a" : t.status === "DELAYED" ? "#dc2626" : "#f59e0b", flexShrink: 0 }} />
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: 13, fontWeight: 500, color: "#334155" }}>{t.title}</div>
+                <div style={{ fontSize: 11, color: "#94a3b8" }}>{t.employee}</div>
+              </div>
+              <div style={{ fontSize: 12, fontWeight: 700, color: t.status === "DONE" ? "#16a34a" : t.status === "DELAYED" ? "#dc2626" : "#f59e0b" }}>{t.progress}%</div>
+            </div>
+          ))}
+        </div>
+        <div style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 12, padding: "20px 24px" }}>
+          <div style={{ fontWeight: 700, fontSize: 15, color: "#0f172a", marginBottom: 14 }}>Alertes Stock Critique</div>
+          {SAMPLE_PARTS.filter(p => p.quantity <= p.min_qty).map(p => (
+            <div key={p.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10, padding: "10px 12px", background: "#fef9c3", border: "1px solid #fde047", borderRadius: 8 }}>
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 500, color: "#713f12" }}>{p.name}</div>
+                <div style={{ fontSize: 11, color: "#92400e" }}>{p.supplier}</div>
+              </div>
+              <div style={{ textAlign: "right" }}>
+                <div style={{ fontSize: 16, fontWeight: 800, color: "#dc2626" }}>{p.quantity}</div>
+                <div style={{ fontSize: 10, color: "#92400e" }}>min: {p.min_qty}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+ 
+function MachinesPage({ onSelect }) {
+  const [filter, setFilter] = useState("ALL");
+  const filtered = filter === "ALL" ? SAMPLE_MACHINES : SAMPLE_MACHINES.filter(m => m.status === filter);
+  return (
+    <div style={{ padding: 24 }}>
+      <div style={{ display: "flex", gap: 8, marginBottom: 20 }}>
+        {["ALL", "RUNNING", "DOWN", "MAINTENANCE", "STANDBY"].map(s => (
+          <button key={s} onClick={() => setFilter(s)} style={{
+            padding: "6px 14px", borderRadius: 6, border: "1px solid #e2e8f0", fontSize: 13, cursor: "pointer", fontWeight: filter === s ? 600 : 400,
+            background: filter === s ? "#0f172a" : "#fff", color: filter === s ? "#fff" : "#475569"
+          }}>{s === "ALL" ? "Tous" : s}</button>
+        ))}
+        <div style={{ marginLeft: "auto", background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 6, padding: "6px 14px", fontSize: 13, color: "#1e40af", fontWeight: 500 }}>
+          {filtered.length} machine{filtered.length > 1 ? "s" : ""}
+        </div>
+      </div>
+      <div style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 12, overflow: "hidden" }}>
+        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+          <thead>
+            <tr style={{ background: "#f8fafc", borderBottom: "1px solid #e2e8f0" }}>
+              {["ID Machine", "Nom", "Secteur", "Statut", "Heures / fonct.", "Énergie (kWh)", "Température", "Action"].map(h => (
+                <th key={h} style={{ padding: "12px 16px", textAlign: "left", fontWeight: 600, color: "#64748b", fontSize: 12, textTransform: "uppercase", letterSpacing: 0.5 }}>{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {filtered.map((m, i) => (
+              <tr key={m.id} style={{ borderBottom: "1px solid #f1f5f9", background: i % 2 === 0 ? "#fff" : "#fafafa" }}>
+                <td style={{ padding: "14px 16px", fontFamily: "monospace", fontWeight: 700, color: "#0f172a", fontSize: 13 }}>{m.id}</td>
+                <td style={{ padding: "14px 16px", fontWeight: 600, color: "#1e293b" }}>{m.name}</td>
+                <td style={{ padding: "14px 16px" }}><span style={{ background: "#f1f5f9", color: "#475569", padding: "2px 8px", borderRadius: 4, fontSize: 12 }}>{m.sector}</span></td>
+                <td style={{ padding: "14px 16px" }}><Badge status={m.status} /></td>
+                <td style={{ padding: "14px 16px", color: "#475569" }}>{m.hours.toLocaleString()} h</td>
+                <td style={{ padding: "14px 16px" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <div style={{ width: 60, height: 6, background: "#e2e8f0", borderRadius: 3 }}>
+                      <div style={{ width: `${Math.min((m.energy / 130) * 100, 100)}%`, height: "100%", background: m.energy > 100 ? "#ef4444" : m.energy > 60 ? "#f59e0b" : "#22c55e", borderRadius: 3 }} />
+                    </div>
+                    <span style={{ color: "#475569", minWidth: 45 }}>{m.energy} kWh</span>
+                  </div>
+                </td>
+                <td style={{ padding: "14px 16px", color: m.temperature > 85 ? "#dc2626" : "#475569", fontWeight: m.temperature > 85 ? 700 : 400 }}>
+                  {m.temperature ? `${m.temperature}°C` : "—"}
+                </td>
+                <td style={{ padding: "14px 16px" }}>
+                  <button onClick={() => onSelect(m)} style={{ background: "#0f172a", color: "#fff", border: "none", borderRadius: 6, padding: "6px 12px", fontSize: 12, cursor: "pointer", fontWeight: 600 }}>
+                    Voir Profil →
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+ 
+function MachineDetail({ machine, onBack }) {
+  const breakdown = PREDICTIONS.find(p => p.machine === machine.id);
+  const energyHist = ENERGY_DATA.map(d => ({ hour: d.hour, val: machine.sector === "Zone A" ? d.a : machine.sector === "Zone B" ? d.b : d.c }));
+  const maxE = Math.max(...energyHist.map(d => d.val));
+  return (
+    <div style={{ padding: 24 }}>
+      <button onClick={onBack} style={{ background: "none", border: "1px solid #e2e8f0", borderRadius: 6, padding: "6px 12px", fontSize: 13, cursor: "pointer", color: "#475569", marginBottom: 18 }}>← Retour</button>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 16, marginBottom: 20 }}>
+        <div style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 12, padding: 20, gridColumn: "1 / 2" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 16 }}>
+            <div>
+              <div style={{ fontFamily: "monospace", fontSize: 12, color: "#94a3b8", marginBottom: 4 }}>{machine.id}</div>
+              <h2 style={{ margin: 0, fontSize: 20, fontWeight: 800, color: "#0f172a" }}>{machine.name}</h2>
+            </div>
+            <Badge status={machine.status} />
+          </div>
+          {[["Secteur", machine.sector], ["Mise en service", machine.purchase_date], ["Heures de fonctionnement", `${machine.hours.toLocaleString()} h`], ["Énergie actuelle", `${machine.energy} kWh`], ["Température", machine.temperature ? `${machine.temperature}°C` : "N/A"], ["Vibration", machine.vibration ? `${machine.vibration}g` : "N/A"]].map(([k, v]) => (
+            <div key={k} style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderBottom: "1px solid #f1f5f9", fontSize: 13 }}>
+              <span style={{ color: "#64748b" }}>{k}</span>
+              <span style={{ fontWeight: 600, color: "#0f172a" }}>{v}</span>
+            </div>
+          ))}
+        </div>
+        <div style={{ gridColumn: "2 / 4", background: "#fff", border: "1px solid #e2e8f0", borderRadius: 12, padding: 20 }}>
+          <div style={{ fontWeight: 700, fontSize: 15, color: "#0f172a", marginBottom: 12 }}>Historique Énergie — {machine.sector}</div>
+          <svg width="100%" height="160" viewBox="0 0 560 160">
+            {[0, 50, 100].map(v => (
+              <g key={v}>
+                <line x1="32" y1={140 - (v / 130) * 120} x2="560" y2={140 - (v / 130) * 120} stroke="#f1f5f9" strokeWidth="1" />
+                <text x="28" y={144 - (v / 130) * 120} fontSize="10" fill="#94a3b8" textAnchor="end">{v}</text>
+              </g>
+            ))}
+            <polyline points={energyHist.map((d, i) => `${36 + i * 44},${140 - (d.val / 130) * 120}`).join(" ")} fill="none" stroke="#3b82f6" strokeWidth="2.5" strokeLinejoin="round" />
+            {energyHist.map((d, i) => (
+              <g key={i}>
+                <circle cx={36 + i * 44} cy={140 - (d.val / 130) * 120} r="3" fill={d.val > 110 ? "#ef4444" : "#3b82f6"} />
+                <text x={36 + i * 44} y="158" fontSize="9" fill="#94a3b8" textAnchor="middle">{d.hour}</text>
+              </g>
+            ))}
+          </svg>
+        </div>
+      </div>
+      {breakdown && (
+        <div style={{ background: breakdown.severity === "CRITICAL" ? "#fef2f2" : "#fefce8", border: `1px solid ${breakdown.severity === "CRITICAL" ? "#fca5a5" : "#fde047"}`, borderRadius: 12, padding: "16px 20px", marginBottom: 20 }}>
+          <div style={{ fontWeight: 700, fontSize: 15, color: breakdown.severity === "CRITICAL" ? "#991b1b" : "#713f12", marginBottom: 8 }}>
+            {breakdown.severity === "CRITICAL" ? "🚨" : "⚠"} Alerte Prédictive Détectée
+          </div>
+          <div style={{ fontSize: 13, color: "#475569" }}><strong>Cause probable:</strong> {breakdown.cause}</div>
+          <div style={{ fontSize: 13, color: "#475569", marginTop: 4 }}><strong>Estimation:</strong> {breakdown.time}</div>
+        </div>
+      )}
+    </div>
+  );
+}
+ 
+function TasksPage() {
+  const [tasks, setTasks] = useState(SAMPLE_TASKS);
+  const statusColor = { DONE: "#16a34a", TODO: "#f59e0b", DELAYED: "#dc2626" };
+  const statusBg = { DONE: "#dcfce7", TODO: "#fefce8", DELAYED: "#fee2e2" };
+  return (
+    <div style={{ padding: 24 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12, marginBottom: 24 }}>
+        {[["TODO", "⏳"], ["DONE", "✅"], ["DELAYED", "🔴"]].map(([s, ic]) => (
+          <div key={s} style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 12, padding: 16 }}>
+            <div style={{ fontSize: 12, color: "#64748b", fontWeight: 500, marginBottom: 8 }}>{ic} {s}</div>
+            <div style={{ fontSize: 28, fontWeight: 800, color: statusColor[s] }}>{tasks.filter(t => t.status === s).length}</div>
+          </div>
+        ))}
+      </div>
+      <div style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 12, overflow: "hidden" }}>
+        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+          <thead>
+            <tr style={{ background: "#f8fafc", borderBottom: "1px solid #e2e8f0" }}>
+              {["ID", "Technicien", "Tâche", "Date", "Statut", "Progression"].map(h => (
+                <th key={h} style={{ padding: "12px 16px", textAlign: "left", fontWeight: 600, color: "#64748b", fontSize: 12 }}>{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {tasks.map((t, i) => (
+              <tr key={t.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
+                <td style={{ padding: "12px 16px", fontFamily: "monospace", fontSize: 12, color: "#94a3b8" }}>{t.id}</td>
+                <td style={{ padding: "12px 16px", fontWeight: 500, color: "#1e293b" }}>{t.employee}</td>
+                <td style={{ padding: "12px 16px", color: "#334155" }}>{t.title}</td>
+                <td style={{ padding: "12px 16px", color: "#64748b" }}>{t.date}</td>
+                <td style={{ padding: "12px 16px" }}>
+                  <span style={{ background: statusBg[t.status], color: statusColor[t.status], padding: "3px 10px", borderRadius: 20, fontSize: 12, fontWeight: 600 }}>{t.status}</span>
+                </td>
+                <td style={{ padding: "12px 16px" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <div style={{ flex: 1, height: 8, background: "#e2e8f0", borderRadius: 4 }}>
+                      <div style={{ width: `${t.progress}%`, height: "100%", background: statusColor[t.status], borderRadius: 4, transition: "width .3s" }} />
+                    </div>
+                    <span style={{ fontWeight: 700, color: statusColor[t.status], minWidth: 32, fontSize: 12 }}>{t.progress}%</span>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+ 
+function InventoryPage() {
+  return (
+    <div style={{ padding: 24 }}>
+      {SAMPLE_PARTS.filter(p => p.quantity <= p.min_qty).length > 0 && (
+        <div style={{ background: "#fefce8", border: "1px solid #fde047", borderRadius: 10, padding: "12px 18px", marginBottom: 20, display: "flex", alignItems: "center", gap: 10 }}>
+          <span style={{ fontSize: 18 }}>⚠</span>
+          <span style={{ color: "#713f12", fontWeight: 600, fontSize: 14 }}>{SAMPLE_PARTS.filter(p => p.quantity <= p.min_qty).length} article(s) en rupture de stock — demandes d'achat générées automatiquement</span>
+        </div>
+      )}
+      <div style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 12, overflow: "hidden" }}>
+        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+          <thead>
+            <tr style={{ background: "#f8fafc", borderBottom: "1px solid #e2e8f0" }}>
+              {["ID", "Désignation", "Qté actuelle", "Qté min", "Qté max", "Fournisseur", "Statut"].map(h => (
+                <th key={h} style={{ padding: "12px 16px", textAlign: "left", fontWeight: 600, color: "#64748b", fontSize: 12 }}>{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {SAMPLE_PARTS.map((p, i) => {
+              const isLow = p.quantity <= p.min_qty;
+              const pct = Math.min((p.quantity / p.max_qty) * 100, 100);
+              return (
+                <tr key={p.id} style={{ borderBottom: "1px solid #f1f5f9", background: isLow ? "#fffbeb" : i % 2 === 0 ? "#fff" : "#fafafa" }}>
+                  <td style={{ padding: "13px 16px", fontFamily: "monospace", color: "#94a3b8", fontSize: 12 }}>{p.id}</td>
+                  <td style={{ padding: "13px 16px", fontWeight: 600, color: "#1e293b" }}>{p.name}</td>
+                  <td style={{ padding: "13px 16px" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <span style={{ fontWeight: 800, fontSize: 16, color: isLow ? "#dc2626" : "#16a34a" }}>{p.quantity}</span>
+                    </div>
+                  </td>
+                  <td style={{ padding: "13px 16px", color: "#64748b" }}>{p.min_qty}</td>
+                  <td style={{ padding: "13px 16px", color: "#64748b" }}>{p.max_qty}</td>
+                  <td style={{ padding: "13px 16px", color: "#475569" }}>{p.supplier}</td>
+                  <td style={{ padding: "13px 16px" }}>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                      <div style={{ height: 6, background: "#e2e8f0", borderRadius: 3, width: 80 }}>
+                        <div style={{ width: `${pct}%`, height: "100%", background: isLow ? "#ef4444" : pct < 50 ? "#f59e0b" : "#22c55e", borderRadius: 3 }} />
+                      </div>
+                      {isLow && <span style={{ fontSize: 10, color: "#dc2626", fontWeight: 700 }}>STOCK BAS</span>}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+ 
+function PurchasesPage() {
+  const grouped = SAMPLE_PURCHASES.reduce((acc, p) => { (acc[p.supplier] = acc[p.supplier] || []).push(p); return acc; }, {});
+  const statusColor = { PENDING: "#f59e0b", APPROVED: "#3b82f6", ORDERED: "#16a34a" };
+  const statusBg = { PENDING: "#fefce8", APPROVED: "#dbeafe", ORDERED: "#dcfce7" };
+  return (
+    <div style={{ padding: 24 }}>
+      <div style={{ background: "#f0f9ff", border: "1px solid #bae6fd", borderRadius: 10, padding: "12px 18px", marginBottom: 20, display: "flex", alignItems: "center", gap: 10 }}>
+        <span style={{ fontSize: 16 }}>⚡</span>
+        <span style={{ color: "#0369a1", fontWeight: 500, fontSize: 13 }}>
+          <strong>Automation active</strong> — Les demandes ci-dessous ont été générées automatiquement par le système CRON de contrôle de stock
+        </span>
+      </div>
+      {Object.entries(grouped).map(([supplier, orders]) => (
+        <div key={supplier} style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 12, marginBottom: 16, overflow: "hidden" }}>
+          <div style={{ background: "#f8fafc", padding: "12px 18px", borderBottom: "1px solid #e2e8f0", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <div style={{ fontWeight: 700, color: "#0f172a", fontSize: 15 }}>🏭 {supplier}</div>
+            <div style={{ fontSize: 12, color: "#64748b" }}>{orders.length} commande(s)</div>
+          </div>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+            <thead>
+              <tr>
+                {["Réf.", "Pièce", "Quantité demandée", "Date", "Statut"].map(h => (
+                  <th key={h} style={{ padding: "10px 16px", textAlign: "left", fontWeight: 600, color: "#94a3b8", fontSize: 11 }}>{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {orders.map(o => (
+                <tr key={o.id} style={{ borderTop: "1px solid #f1f5f9" }}>
+                  <td style={{ padding: "12px 16px", fontFamily: "monospace", fontSize: 12, color: "#94a3b8" }}>{o.id}</td>
+                  <td style={{ padding: "12px 16px", fontWeight: 500, color: "#334155" }}>{o.part}</td>
+                  <td style={{ padding: "12px 16px", fontWeight: 800, color: "#0f172a", fontSize: 16 }}>{o.qty}</td>
+                  <td style={{ padding: "12px 16px", color: "#64748b" }}>{o.date}</td>
+                  <td style={{ padding: "12px 16px" }}>
+                    <span style={{ background: statusBg[o.status], color: statusColor[o.status], padding: "3px 10px", borderRadius: 20, fontSize: 12, fontWeight: 600 }}>{o.status}</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ))}
+    </div>
+  );
+}
+ 
+function PredictionsPage() {
+  return (
+    <div style={{ padding: 24 }}>
+      <div style={{ fontWeight: 700, fontSize: 16, color: "#0f172a", marginBottom: 8 }}>Moteur de Prédiction IA</div>
+      <div style={{ fontSize: 13, color: "#64748b", marginBottom: 24 }}>Analyse en temps réel des capteurs — seuils: Énergie +30%, Température &gt;85°C, Vibration &gt;1.2g</div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        {PREDICTIONS.map(p => {
+          const colMap = { CRITICAL: { bg: "#fef2f2", border: "#fca5a5", title: "#991b1b", badge: "#dc2626" }, HIGH: { bg: "#fff7ed", border: "#fdba74", title: "#9a3412", badge: "#f97316" }, MEDIUM: { bg: "#fefce8", border: "#fde047", title: "#713f12", badge: "#f59e0b" } };
+          const c = colMap[p.severity];
+          return (
+            <div key={p.machine} style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 12, padding: 20 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 12 }}>
+                <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
+                  <div style={{ width: 44, height: 44, borderRadius: 10, background: c.badge + "22", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20 }}>
+                    {p.severity === "CRITICAL" ? "🚨" : p.severity === "HIGH" ? "⚠" : "🔔"}
+                  </div>
+                  <div>
+                    <div style={{ fontWeight: 800, fontSize: 16, color: c.title }}>{p.name}</div>
+                    <div style={{ fontSize: 12, color: "#64748b" }}>{p.machine} · {p.sector}</div>
+                  </div>
+                </div>
+                <span style={{ background: c.badge, color: "#fff", borderRadius: 6, fontSize: 11, padding: "4px 12px", fontWeight: 700 }}>{p.severity}</span>
+              </div>
+              <div style={{ background: "#ffffff88", borderRadius: 8, padding: "12px 14px" }}>
+                <div style={{ fontSize: 13, color: "#334155", marginBottom: 4 }}><strong>Cause probable détectée:</strong> {p.cause}</div>
+                <div style={{ fontSize: 13, color: "#334155" }}><strong>Estimation:</strong> {p.time}</div>
+              </div>
+              <div style={{ marginTop: 14, display: "flex", gap: 10 }}>
+                <button style={{ background: c.badge, color: "#fff", border: "none", borderRadius: 6, padding: "8px 16px", fontSize: 13, cursor: "pointer", fontWeight: 600 }}>
+                  Créer bon d'intervention
+                </button>
+                <button style={{ background: "transparent", border: `1px solid ${c.border}`, color: c.title, borderRadius: 6, padding: "8px 16px", fontSize: 13, cursor: "pointer" }}>
+                  Voir historique
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <div style={{ marginTop: 28, background: "#fff", border: "1px solid #e2e8f0", borderRadius: 12, padding: 20 }}>
+        <div style={{ fontWeight: 700, fontSize: 15, color: "#0f172a", marginBottom: 14 }}>Règles de détection actives</div>
+        {[
+          { rule: "Pic énergie", condition: "Énergie > 130% de la moyenne → Alerte CRITICAL", color: "#dc2626" },
+          { rule: "Température critique", condition: "Température > 85°C → Alerte HIGH", color: "#f97316" },
+          { rule: "Vibration anormale", condition: "Vibration > 1.2g → Alerte MEDIUM", color: "#f59e0b" },
+          { rule: "Stock bas", condition: "Quantité ≤ min_quantity → Génération bon d'achat", color: "#3b82f6" },
+        ].map(r => (
+          <div key={r.rule} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 0", borderBottom: "1px solid #f1f5f9" }}>
+            <div style={{ width: 10, height: 10, borderRadius: "50%", background: r.color, flexShrink: 0 }} />
+            <span style={{ fontWeight: 600, color: "#1e293b", minWidth: 140, fontSize: 13 }}>{r.rule}</span>
+            <span style={{ color: "#64748b", fontSize: 13 }}>{r.condition}</span>
+            <span style={{ marginLeft: "auto", background: "#f0fdf4", color: "#16a34a", borderRadius: 6, fontSize: 11, padding: "2px 8px", fontWeight: 600 }}>ACTIVE</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+ 
+export default function App() {
+  const [page, setPage] = useState("dashboard");
+  const [selectedMachine, setSelectedMachine] = useState(null);
+  const [toast, setToast] = useState(null);
+ 
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setToast({ msg: "⚠ Alerte: MCH-002 — Panne imminente détectée!", type: "error" });
+      setTimeout(() => setToast(null), 5000);
+    }, 2500);
+    return () => clearTimeout(timer);
+  }, []);
+ 
+  const handleSelect = (m) => { setSelectedMachine(m); setPage("machine_detail"); };
+  const handleBack = () => { setSelectedMachine(null); setPage("machines"); };
+ 
+  return (
+    <div style={{ display: "flex", minHeight: "100vh", background: "#f8fafc", fontFamily: "'Segoe UI', system-ui, sans-serif" }}>
+      <Sidebar active={page === "machine_detail" ? "machines" : page} setActive={(p) => { setPage(p); setSelectedMachine(null); }} />
+      <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "auto" }}>
+        <TopBar page={page === "machine_detail" ? "machines" : page} alertCount={3} />
+        <div style={{ flex: 1 }}>
+          {page === "dashboard" && <Dashboard />}
+          {page === "machines" && !selectedMachine && <MachinesPage onSelect={handleSelect} />}
+          {page === "machine_detail" && selectedMachine && <MachineDetail machine={selectedMachine} onBack={handleBack} />}
+          {page === "tasks" && <TasksPage />}
+          {page === "inventory" && <InventoryPage />}
+          {page === "purchases" && <PurchasesPage />}
+          {page === "predictions" && <PredictionsPage />}
+        </div>
+      </div>
+      {toast && (
+        <div style={{
+          position: "fixed", bottom: 24, right: 24, background: toast.type === "error" ? "#dc2626" : "#16a34a",
+          color: "#fff", borderRadius: 10, padding: "14px 20px", fontSize: 14, fontWeight: 500,
+          boxShadow: "0 4px 20px rgba(0,0,0,0.15)", zIndex: 9999, maxWidth: 360,
+          animation: "fadeIn .3s ease"
+        }}>
+          {toast.msg}
+          <button onClick={() => setToast(null)} style={{ marginLeft: 14, background: "none", border: "none", color: "#fff", cursor: "pointer", fontSize: 16 }}>×</button>
+        </div>
+      )}
+    </div>
+  );
+}
